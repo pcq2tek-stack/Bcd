@@ -1,0 +1,82 @@
+@echo off
+title Windows Boot Repair Tool
+color 0a
+echo.
+echo ================================================
+echo   AUTO FIX WINLOAD.EFI / BCD ERROR (by ChatGPT)
+echo ================================================
+echo.
+
+:: Xác định ổ Windows
+set winDrive=
+for %%i in (C D E F G) do (
+    if exist %%i:\Windows (
+        set winDrive=%%i:
+    )
+)
+
+if "%winDrive%"=="" (
+    echo [ERROR] Khong tim thay thu muc Windows. Kiem tra lai o dia!
+    pause
+    exit /b
+)
+
+echo [INFO] Tim thay Windows o %winDrive%\Windows
+echo.
+
+:: Dùng diskpart để tìm EFI và mount S:
+echo [INFO] Dang mount phan vung EFI...
+(
+echo sel disk 0
+echo list vol
+) > diskpart_script.txt
+
+diskpart /s diskpart_script.txt > diskpart_log.txt
+
+:: Thu mount volume FAT32 100-300MB vao S:
+for /f "tokens=2,3" %%a in ('findstr /R "FAT32" diskpart_log.txt') do (
+    echo select volume %%a > dp.txt
+    echo assign letter=S: >> dp.txt
+    diskpart /s dp.txt > nul
+    del dp.txt
+    goto :foundEFI
+)
+
+:foundEFI
+if not exist S:\ (
+    echo [ERROR] Khong mount duoc phan vung EFI.
+    echo Hay kiem tra lai trong diskpart!
+    pause
+    exit /b
+)
+
+echo [INFO] Phan vung EFI da duoc mount vao S:
+echo.
+
+:: Tao lai BCD
+echo [INFO] Dang rebuild BCD...
+if exist S:\EFI\Microsoft\Boot\BCD (
+    ren S:\EFI\Microsoft\Boot\BCD BCD.bak
+)
+
+bcdboot %winDrive%\Windows /s S: /f UEFI
+if %errorlevel% neq 0 (
+    echo [ERROR] Tao BCD that bai.
+    pause
+    exit /b
+)
+
+echo.
+echo [SUCCESS] Da rebuild BCD thanh cong!
+echo.
+
+:: Quet va sua file he thong
+echo [INFO] Dang chay SFC...
+sfc /scannow /offbootdir=%winDrive%\ /offwindir=%winDrive%\Windows
+
+echo.
+echo ================================================
+echo  QUA TRINH HOAN TAT. VUI LONG RESTART MAY.
+echo ================================================
+pause
+exit
